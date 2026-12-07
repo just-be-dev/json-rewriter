@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { JSONRewriter } from "./index";
+import { JSONRewriter } from "../index";
 
 // CI guard against performance and memory regressions.
 //

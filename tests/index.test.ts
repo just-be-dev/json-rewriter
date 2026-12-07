@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { JSONRewriter } from "./index";
-import type { JSONValue, PathSegment } from "./src/types";
+import { JSONRewriter } from "../index";
+import { JSONTokenizer } from "../src/tokenizer";
+import type { JSONValue, PathSegment } from "../src/types";
 
 function chunkedResponse(chunks: string[], init?: ResponseInit): Response {
   const encoder = new TextEncoder();
@@ -251,6 +252,65 @@ describe("JSONRewriter", () => {
   test("handles UTF-8 and JSON escapes across chunk boundaries", async () => {
     const output = await rewrite(['{"text":"caf', 'é \\u263', 'A"}'], new JSONRewriter());
     expect(output).toBe('{"text":"café \\u263A"}');
+  });
+
+  test("tokenizes strings resumed at every split point, including inside escapes", () => {
+    const json = '{"k\\u0065y":"a\\"b\\\\c\\u263A\\uD83D\\uDE00d\\né","x":"plain"}';
+    for (const preserve of [true, false]) {
+      const whole = new JSONTokenizer();
+      whole.preserveTokenValues = preserve;
+      const expected = whole.feed(json, true);
+      for (let at = 0; at <= json.length; at += 1) {
+        const tokenizer = new JSONTokenizer();
+        tokenizer.preserveTokenValues = preserve;
+        const tokens = [...tokenizer.feed(json.slice(0, at)), ...tokenizer.feed(json.slice(at), true)];
+        expect(tokens).toEqual(expected);
+      }
+      const tokenizer = new JSONTokenizer();
+      tokenizer.preserveTokenValues = preserve;
+      const tokens = json.split("").flatMap((char) => tokenizer.feed(char));
+      tokens.push(...tokenizer.feed("", true));
+      expect(tokens).toEqual(expected);
+    }
+    expect(() => {
+      const tokenizer = new JSONTokenizer();
+      tokenizer.feed('"abc\\');
+      tokenizer.feed("x", true);
+    }).toThrow("Invalid escape");
+  });
+
+  test("rewrites long strings split across many chunks without rescanning them", async () => {
+    const encoder = new TextEncoder();
+    const chunkSize = 64 * 1024;
+    const payload = encoder.encode("A".repeat(chunkSize));
+    const run = async (bytes: number) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"title":"t","content":"'));
+          for (let written = 0; written < bytes; written += chunkSize) controller.enqueue(payload);
+          controller.enqueue(encoder.encode('"}'));
+          controller.close();
+        },
+      });
+      const startedAt = performance.now();
+      const output = await new JSONRewriter()
+        .on("$.title", {
+          string(node) {
+            node.replace("T");
+          },
+        })
+        .transform(new Response(body))
+        .arrayBuffer();
+      expect(output.byteLength).toBe(bytes + 26);
+      return performance.now() - startedAt;
+    };
+    await run(1024 * 1024); // warm up
+    const small = Math.min(await run(1024 * 1024), await run(1024 * 1024));
+    const large = Math.min(await run(8 * 1024 * 1024), await run(8 * 1024 * 1024));
+    console.log(`rewriter long string: 1 MiB ${small.toFixed(1)}ms, 8 MiB ${large.toFixed(1)}ms, ratio ${(large / small).toFixed(2)}`);
+    // Linear is ~8x; rescanning the string on every chunk was ~64x (8 MiB took
+    // ~600ms). The token buffer is still concatenated per chunk, so allow slack.
+    expect(large).toBeLessThan(Math.max(small, 2) * 24);
   });
 
   test("replaces removed root with null", async () => {

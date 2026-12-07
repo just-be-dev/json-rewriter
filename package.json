@@ -1,6 +1,10 @@
 {
   "name": "@just-be/json-rewriter",
+  "version": "0.2.0",
   "module": "index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
   "type": "module",
   "license": "MIT",
   "devDependencies": {

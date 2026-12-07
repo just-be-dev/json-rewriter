@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { JSONRewriter } from "./index";
+import { JSONRewriter } from "../index";
 
 const CACHE_DIR = ".benchdata";
 const PACKAGE_NAME = "wrangler";

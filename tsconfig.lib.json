@@ -1,0 +1,11 @@
+{
+  // Type-checks the published source (index.ts and everything it imports) the
+  // way a Cloudflare Workers consumer compiles it: no Bun/Node types, Web APIs
+  // from the DOM lib only. Keeps src/ free of runtime-specific APIs.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "files": ["index.ts"]
+}

@@ -16,8 +16,8 @@ description = "Run the test suite"
 run = "bun test"
 
 [tasks.typecheck]
-description = "Type-check without emitting"
-run = "bunx tsc --noEmit"
+description = "Type-check without emitting (repo, then published source without Bun/Node types)"
+run = ["bunx tsc --noEmit", "bunx tsc --noEmit -p tsconfig.lib.json"]
 
 [tasks.bench]
 description = "Run streaming rewrite benchmarks"

@@ -36,6 +36,14 @@ export class JSONTokenizer {
   private buffer = "";
   private position = 0;
 
+  // Resume point for a string token that is still incomplete at the end of the
+  // buffer, as an offset from the token's opening quote (0 = start fresh). The
+  // incomplete token always stays at the start of the retained buffer, so the
+  // next feed continues scanning where this one stopped instead of rescanning
+  // the whole token, which made long strings quadratic.
+  private stringResumeOffset = 0;
+  private stringResumeHasEscape = false;
+
   // Reused across tokens to avoid allocating an object per scalar. The processor
   // consumes each token synchronously (copying values it needs) before the next
   // token is read, so mutating a shared instance is safe in the streaming path.
@@ -140,6 +148,12 @@ export class JSONTokenizer {
     const start = this.position;
     let index = start + 1;
     let hasEscape = false;
+    if (this.stringResumeOffset > 0) {
+      index = start + this.stringResumeOffset;
+      hasEscape = this.stringResumeHasEscape;
+      this.stringResumeOffset = 0;
+      this.stringResumeHasEscape = false;
+    }
 
     while (index < length) {
       const code = buffer.charCodeAt(index);
@@ -169,7 +183,7 @@ export class JSONTokenizer {
           if (final) {
             throw new SyntaxError("Unterminated JSON string");
           }
-          return undefined;
+          return this.suspendString(start, index, hasEscape);
         }
 
         const escaped = buffer.charCodeAt(index + 1);
@@ -178,7 +192,7 @@ export class JSONTokenizer {
             if (final) {
               throw new SyntaxError("Invalid Unicode escape in JSON string");
             }
-            return undefined;
+            return this.suspendString(start, index, hasEscape);
           }
           for (let cursor = index + 2; cursor <= index + 5; cursor += 1) {
             if (!isHexDigit(buffer.charCodeAt(cursor))) {
@@ -205,6 +219,13 @@ export class JSONTokenizer {
     if (final) {
       throw new SyntaxError("Unterminated JSON string");
     }
+    return this.suspendString(start, index, hasEscape);
+  }
+
+  /** Records where to resume an incomplete string token; `index` is at an unscanned character or escape. */
+  private suspendString(start: number, index: number, hasEscape: boolean): undefined {
+    this.stringResumeOffset = index - start;
+    this.stringResumeHasEscape = hasEscape;
     return undefined;
   }
 
